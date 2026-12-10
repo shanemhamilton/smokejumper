@@ -40,42 +40,63 @@ mkdir -p "$CACHE_DIR" 2>/dev/null || true
 deps_tsv() {
   "$PY" - "$MANIFEST" <<'PYEOF'
 import json, os, sys
-try:
-    d = json.load(open(sys.argv[1]))
-except Exception:
-    if os.environ.get("SJ_DEPS_STRICT") == "1":
-        print("Could not parse dependency manifest", file=sys.stderr)
+strict = os.environ.get("SJ_DEPS_STRICT") == "1"
+
+def invalid(message):
+    if strict:
+        print(message, file=sys.stderr)
         sys.exit(1)
     sys.exit(0)
-deps = d.get("dependencies", [])
-if os.environ.get("SJ_DEPS_STRICT") == "1" and (not isinstance(deps, list) or not deps):
-    print("Dependency manifest has no dependency entries", file=sys.stderr)
-    sys.exit(1)
+
+try:
+    with open(sys.argv[1]) as manifest:
+        data = json.load(manifest)
+except Exception:
+    invalid("Could not parse dependency manifest")
+
+if not isinstance(data, dict):
+    invalid("Dependency manifest must contain an object")
+deps = data.get("dependencies")
+if not isinstance(deps, list) or not deps:
+    invalid("Dependency manifest has no dependency entries")
+
+def safe_string(value, required=False):
+    return (
+        isinstance(value, str)
+        and (not required or bool(value))
+        and not any(char in value for char in "\t\r\n\0")
+    )
+
 for x in deps:
-    if os.environ.get("SJ_DEPS_STRICT") == "1" and (
-        not isinstance(x, dict) or not isinstance(x.get("id"), str) or not x.get("id")
-    ):
-        print("Dependency manifest contains an invalid dependency entry", file=sys.stderr)
-        sys.exit(1)
-    s = x.get("source", {}) or {}
-    if os.environ.get("SJ_DEPS_STRICT") == "1" and (
-        not isinstance(s, dict)
-        or not isinstance(s.get("type"), str)
-        or not s.get("type")
-        or (s.get("type") == "github-release" and not s.get("repo"))
-    ):
-        print("Dependency manifest contains an invalid source entry", file=sys.stderr)
-        sys.exit(1)
-    print("\t".join([
-        x.get("id", ""), x.get("kind", ""),
-        s.get("type", ""), s.get("repo", ""),
-        str(x.get("pin") or ""),
-    ]))
+    if not isinstance(x, dict):
+        invalid("Dependency manifest contains an invalid dependency entry")
+    dep_id, kind, source = x.get("id"), x.get("kind"), x.get("source")
+    valid_kinds = {"backend", "tracker", "skill", "vendored"}
+    if not safe_string(dep_id, required=True) or not safe_string(kind, required=True) or kind not in valid_kinds:
+        invalid("Dependency manifest contains an invalid id or kind")
+    if not isinstance(source, dict):
+        invalid("Dependency manifest contains an invalid source entry")
+    source_type = source.get("type")
+    valid_source_types = {"github-release", "manual"}
+    if not safe_string(source_type, required=True) or source_type not in valid_source_types:
+        invalid("Dependency manifest contains an unknown source type")
+    repo = source.get("repo", "")
+    if repo is None:
+        repo = ""
+    if not safe_string(repo) or (source_type == "github-release" and not repo):
+        invalid("Dependency manifest contains an invalid source repository")
+    pin = x.get("pin")
+    if pin is None:
+        pin = ""
+    if not safe_string(pin):
+        invalid("Dependency manifest contains an invalid pin")
+    print("\t".join([dep_id, kind, source_type, repo, pin]))
 PYEOF
 }
 
 # Normalize a tag to a trailing semver: "v1.2.3" / "smokejumper--v0.4.0" / "1.2" -> "1.2.3" / "1.2"
 semver_of() { printf '%s' "$1" | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | tail -1; }
+is_version() { [[ "$1" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; }
 
 # Parse the expected GitHub API shape instead of scraping arbitrary text for tag-like fields.
 release_tag() {
@@ -100,20 +121,25 @@ if isinstance(tag, str):
     print(tag)'
 }
 
-# Latest upstream version for a github repo (releases/latest, then tags). 12h cache; fail-open.
+# Latest upstream version for a github repo (releases/latest, then tags). 12h cache; normal
+# mode fails open, while strict callers report missing or invalid results.
 gh_latest() {
-  local repo="$1" cache="$CACHE_DIR/${1//\//_}" tag now
+  local repo="$1" cache="$CACHE_DIR/${1//\//_}" tag now cached
   if [ -f "$cache" ]; then
     now="$(date +%s 2>/dev/null || echo 0)"
     # GNU first: on Linux `stat -f %m` succeeds with filesystem info (mount point),
     # not an mtime — BSD `stat -c` fails cleanly, so this order is safe on both.
     local mtime; mtime="$(stat -c %Y "$cache" 2>/dev/null || stat -f %m "$cache" 2>/dev/null || echo 0)"
     case "$mtime" in (*[!0-9]*) mtime=0 ;; esac
-    if [ "$((now - mtime))" -lt 43200 ]; then cat "$cache"; return 0; fi
+    if [ "$((now - mtime))" -lt 43200 ]; then
+      cached="$(cat "$cache")"
+      if is_version "$cached"; then printf '%s' "$cached"; return 0; fi
+    fi
   fi
   tag="$(curl -fsS --max-time 5 "https://api.github.com/repos/$repo/releases/latest" 2>/dev/null | release_tag)"
   [ -z "$tag" ] && tag="$(curl -fsS --max-time 5 "https://api.github.com/repos/$repo/tags" 2>/dev/null | first_tag)"
   local v; v="$(semver_of "$tag")"
+  if ! is_version "$v"; then v=""; fi
   [ -n "$v" ] && printf '%s' "$v" > "$cache" 2>/dev/null
   printf '%s' "$v"
 }
