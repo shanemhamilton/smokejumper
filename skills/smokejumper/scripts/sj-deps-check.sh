@@ -5,29 +5,32 @@
 # with a `github-release` source, compares the pinned/tested version against the latest
 # upstream tag. Prints a one-line notice per dependency that has moved ahead of its pin.
 #
-# Discipline (same as sj-version-check.sh): NEVER fails the caller and NEVER auto-upgrades.
-# Missing python3/curl, no network, API errors, rate limits, or `manual` sources all exit 0
-# silently. Safe to run at the start of every sprint.
+# Discipline (same as sj-version-check.sh): normal mode NEVER fails the caller and NEVER auto-upgrades.
+# In normal mode, missing python3/curl, no network, API errors, rate limits, and `manual`
+# sources exit 0 silently. `--strict` is for automation that must distinguish a complete scan
+# from an unreachable or malformed source. Safe to run at the start of every sprint.
 #
 # Usage:
 #   sj-deps-check.sh            # notify-only: report dependencies behind their pin
 #   sj-deps-check.sh --update   # opt-in: bump pins to the detected latest + print upgrade cmds
 #   sj-deps-check.sh --verbose  # also report up-to-date and manually-tracked dependencies
+#   sj-deps-check.sh --strict   # fail if any pinned upstream version could not be checked
 set -uo pipefail
 
-MODE="check"; VERBOSE=0
+MODE="check"; VERBOSE=0; STRICT=0
 for a in "$@"; do
   case "$a" in
     --update) MODE="update" ;;
     --verbose|-v) VERBOSE=1 ;;
+    --strict) STRICT=1 ;;
   esac
 done
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MANIFEST="$SCRIPT_DIR/../references/dependencies.json"
-[ -f "$MANIFEST" ] || exit 0
-command -v python3 >/dev/null 2>&1 || exit 0
-command -v curl    >/dev/null 2>&1 || exit 0
+[ -f "$MANIFEST" ] || { [ "$STRICT" = 0 ] && exit 0; echo "Dependency manifest missing: $MANIFEST" >&2; exit 1; }
+command -v python3 >/dev/null 2>&1 || { [ "$STRICT" = 0 ] && exit 0; echo "python3 is required for strict dependency checks" >&2; exit 1; }
+command -v curl    >/dev/null 2>&1 || { [ "$STRICT" = 0 ] && exit 0; echo "curl is required for strict dependency checks" >&2; exit 1; }
 PY="$(command -v python3)"
 
 CACHE_DIR="${TMPDIR:-/tmp}/sj-deps-cache"
@@ -40,8 +43,15 @@ import json, sys
 try:
     d = json.load(open(sys.argv[1]))
 except Exception:
+    if __import__("os").environ.get("SJ_DEPS_STRICT") == "1":
+        print("Could not parse dependency manifest", file=sys.stderr)
+        sys.exit(1)
     sys.exit(0)
-for x in d.get("dependencies", []):
+deps = d.get("dependencies", [])
+if __import__("os").environ.get("SJ_DEPS_STRICT") == "1" and (not isinstance(deps, list) or not deps):
+    print("Dependency manifest has no dependency entries", file=sys.stderr)
+    sys.exit(1)
+for x in deps:
     s = x.get("source", {}) or {}
     print("\t".join([
         x.get("id", ""), x.get("kind", ""),
@@ -89,7 +99,11 @@ upgrade_hint() { # upgrade_hint <id> <kind>
   esac
 }
 
-behind_lines=""; update_pins=""
+behind_lines=""; update_pins=""; unverified_lines=""
+deps_rows="$(SJ_DEPS_STRICT="$STRICT" deps_tsv)" || {
+  if [ "$STRICT" = 1 ]; then echo "Unable to read dependency manifest" >&2; exit 1; fi
+  deps_rows=""
+}
 
 while IFS=$'\t' read -r id kind stype repo pin; do
   [ -n "$id" ] || continue
@@ -98,7 +112,10 @@ while IFS=$'\t' read -r id kind stype repo pin; do
     continue
   fi
   latest="$(gh_latest "$repo")"
-  [ -z "$latest" ] && continue   # network/API hiccup — stay silent
+  if [ -z "$latest" ]; then
+    if [ "$STRICT" = 1 ]; then unverified_lines+="  ! $id — could not read upstream version for $repo"$'\n'; fi
+    continue   # normal mode: network/API hiccup — stay silent
+  fi
   if [ -z "$pin" ]; then
     behind_lines+="  ⬆️  $id — not pinned yet (latest upstream v$latest). Pin with: sj-deps-check.sh --update"$'\n'
     update_pins+="$id=$latest"$'\n'
@@ -108,7 +125,12 @@ while IFS=$'\t' read -r id kind stype repo pin; do
   elif [ "$VERBOSE" = 1 ]; then
     echo "  ✓ $id — v$pin (current)"
   fi
-done < <(deps_tsv)
+done <<< "$deps_rows"
+
+if [ "$STRICT" = 1 ] && [ -n "$unverified_lines" ]; then
+  printf 'Could not verify all dependency versions:\n%s' "$unverified_lines" >&2
+  exit 1
+fi
 
 if [ "$MODE" = "update" ]; then
   [ -z "$update_pins" ] && { echo "All pinned dependencies are current."; exit 0; }

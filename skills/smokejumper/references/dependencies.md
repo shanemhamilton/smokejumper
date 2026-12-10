@@ -45,6 +45,9 @@ upgrade without review) and the existing notify-only version check.
   upstream and prints a one-line notice when an upstream has moved ahead. It is **fail-silent
   and time-boxed** — no network, a slow API, or an unknown source produces no output and
   never stalls a sprint.
+- **Automation.** The scheduled dependency scan uses `sj-deps-check.sh --strict`; it fails
+  visibly when any upstream cannot be checked, so a network/API failure is not reported as a
+  clean scan. The ordinary sprint-time check remains fail-silent.
 - **Opt-in upgrade.** `sj deps --update` bumps the pins to the detected latest and
   prints the per-runtime upgrade commands. It does **not** run plugin upgrades for you and
   does **not** overwrite the vendored `product-pilot` copy — those are deliberate, reviewed
