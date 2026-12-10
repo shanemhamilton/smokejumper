@@ -39,7 +39,7 @@ mkdir -p "$CACHE_DIR" 2>/dev/null || true
 # Emit one TSV row per dependency: id \t kind \t source.type \t source.repo \t pin
 deps_tsv() {
   "$PY" - "$MANIFEST" <<'PYEOF'
-import json, os, sys
+import json, os, re, sys
 strict = os.environ.get("SJ_DEPS_STRICT") == "1"
 
 def invalid(message):
@@ -88,7 +88,9 @@ for x in deps:
     pin = x.get("pin")
     if pin is None:
         pin = ""
-    if not safe_string(pin):
+    if not safe_string(pin) or (
+        source_type == "github-release" and pin and not re.fullmatch(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?", pin)
+    ):
         invalid("Dependency manifest contains an invalid pin")
     print("\t".join([dep_id, kind, source_type, repo, pin]))
 PYEOF
@@ -136,9 +138,12 @@ gh_latest() {
       if is_version "$cached"; then printf '%s' "$cached"; return 0; fi
     fi
   fi
-  tag="$(curl -fsS --max-time 5 "https://api.github.com/repos/$repo/releases/latest" 2>/dev/null | release_tag)"
-  [ -z "$tag" ] && tag="$(curl -fsS --max-time 5 "https://api.github.com/repos/$repo/tags" 2>/dev/null | first_tag)"
+  tag="$(curl -fsS --max-time 5 "https://api.github.com/repos/$repo/releases/latest" 2>/dev/null | release_tag)" || tag=""
   local v; v="$(semver_of "$tag")"
+  if [ -z "$v" ]; then
+    tag="$(curl -fsS --max-time 5 "https://api.github.com/repos/$repo/tags" 2>/dev/null | first_tag)" || tag=""
+    v="$(semver_of "$tag")"
+  fi
   if ! is_version "$v"; then v=""; fi
   [ -n "$v" ] && printf '%s' "$v" > "$cache" 2>/dev/null
   printf '%s' "$v"

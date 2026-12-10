@@ -13,6 +13,7 @@ setup() {
 printf 'called\n' >> "$CURL_COUNT_FILE"
 [ "${CURL_FAIL:-0}" = 1 ] && exit 22
 printf '%s\n' "${CURL_RESPONSE:-}"
+exit "${CURL_EXIT:-0}"
 SH
   chmod +x "$BATS_TEST_TMPDIR/bin/curl"
   python3 - "$MANIFEST" "$TMPDIR/sj-deps-cache" <<'PY'
@@ -98,4 +99,19 @@ run_strict_manifest() {
   run_strict_manifest '{"dependencies":[{"id":"sample","kind":"backend","source":{"type":"github-release","repo":"sample\tproject"}}]}'
   [ "$status" -ne 0 ]
   [[ "$output" == *"invalid source repository"* ]]
+}
+
+@test "strict dependency scan rejects an invalid version pin before lookup" {
+  run_strict_manifest '{"dependencies":[{"id":"codex","kind":"backend","pin":"latest","source":{"type":"github-release","repo":"openai/codex"}}]}'
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"invalid pin"* ]]
+  [ ! -s "$CURL_COUNT_FILE" ]
+}
+
+@test "strict dependency scan discards JSON from a failed transfer" {
+  rm -f "$TMPDIR/sj-deps-cache/openai_codex"
+  run env CURL_EXIT=18 CURL_RESPONSE='{"tag_name":"rust-v0.175.0"}' PATH="$BATS_TEST_TMPDIR/bin:$PATH" bash "$SCRIPT" --strict
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Could not verify all dependency versions"* ]]
+  [ ! -e "$TMPDIR/sj-deps-cache/openai_codex" ]
 }
