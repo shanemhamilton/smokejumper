@@ -39,20 +39,33 @@ mkdir -p "$CACHE_DIR" 2>/dev/null || true
 # Emit one TSV row per dependency: id \t kind \t source.type \t source.repo \t pin
 deps_tsv() {
   "$PY" - "$MANIFEST" <<'PYEOF'
-import json, sys
+import json, os, sys
 try:
     d = json.load(open(sys.argv[1]))
 except Exception:
-    if __import__("os").environ.get("SJ_DEPS_STRICT") == "1":
+    if os.environ.get("SJ_DEPS_STRICT") == "1":
         print("Could not parse dependency manifest", file=sys.stderr)
         sys.exit(1)
     sys.exit(0)
 deps = d.get("dependencies", [])
-if __import__("os").environ.get("SJ_DEPS_STRICT") == "1" and (not isinstance(deps, list) or not deps):
+if os.environ.get("SJ_DEPS_STRICT") == "1" and (not isinstance(deps, list) or not deps):
     print("Dependency manifest has no dependency entries", file=sys.stderr)
     sys.exit(1)
 for x in deps:
+    if os.environ.get("SJ_DEPS_STRICT") == "1" and (
+        not isinstance(x, dict) or not isinstance(x.get("id"), str) or not x.get("id")
+    ):
+        print("Dependency manifest contains an invalid dependency entry", file=sys.stderr)
+        sys.exit(1)
     s = x.get("source", {}) or {}
+    if os.environ.get("SJ_DEPS_STRICT") == "1" and (
+        not isinstance(s, dict)
+        or not isinstance(s.get("type"), str)
+        or not s.get("type")
+        or (s.get("type") == "github-release" and not s.get("repo"))
+    ):
+        print("Dependency manifest contains an invalid source entry", file=sys.stderr)
+        sys.exit(1)
     print("\t".join([
         x.get("id", ""), x.get("kind", ""),
         s.get("type", ""), s.get("repo", ""),
@@ -63,6 +76,29 @@ PYEOF
 
 # Normalize a tag to a trailing semver: "v1.2.3" / "smokejumper--v0.4.0" / "1.2" -> "1.2.3" / "1.2"
 semver_of() { printf '%s' "$1" | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | tail -1; }
+
+# Parse the expected GitHub API shape instead of scraping arbitrary text for tag-like fields.
+release_tag() {
+  "$PY" -c 'import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+tag = data.get("tag_name") if isinstance(data, dict) else None
+if isinstance(tag, str):
+    print(tag)'
+}
+
+first_tag() {
+  "$PY" -c 'import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+tag = data[0].get("name") if isinstance(data, list) and data and isinstance(data[0], dict) else None
+if isinstance(tag, str):
+    print(tag)'
+}
 
 # Latest upstream version for a github repo (releases/latest, then tags). 12h cache; fail-open.
 gh_latest() {
@@ -75,10 +111,8 @@ gh_latest() {
     case "$mtime" in (*[!0-9]*) mtime=0 ;; esac
     if [ "$((now - mtime))" -lt 43200 ]; then cat "$cache"; return 0; fi
   fi
-  tag="$(curl -fsS --max-time 5 "https://api.github.com/repos/$repo/releases/latest" 2>/dev/null \
-        | grep -m1 '"tag_name"' | sed -E 's/.*"tag_name"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/')"
-  [ -z "$tag" ] && tag="$(curl -fsS --max-time 5 "https://api.github.com/repos/$repo/tags" 2>/dev/null \
-        | grep -m1 '"name"' | sed -E 's/.*"name"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/')"
+  tag="$(curl -fsS --max-time 5 "https://api.github.com/repos/$repo/releases/latest" 2>/dev/null | release_tag)"
+  [ -z "$tag" ] && tag="$(curl -fsS --max-time 5 "https://api.github.com/repos/$repo/tags" 2>/dev/null | first_tag)"
   local v; v="$(semver_of "$tag")"
   [ -n "$v" ] && printf '%s' "$v" > "$cache" 2>/dev/null
   printf '%s' "$v"
