@@ -4,7 +4,7 @@
 # A gate marker is a claim with provenance, not an empty touch file. `record`
 # writes reviewer events into sprint-log.jsonl and a marker citing them;
 # `check` validates the marker against the log and git history. A stale or
-# fabricated claim fails the ancestry/recency checks.
+# fabricated claim fails the evidence, ancestry, tree, or recency checks.
 #
 # Markers live in the state dir:
 #   adversarial-review -> .adversarial-review-passed
@@ -15,7 +15,7 @@ gate_usage() {
   cat <<'EOF'
 usage:
   sj gate record <gate-name> [--target <dir>] --reviewers <a,b,c>
-  sj gate check  <gate-name> [--target <dir>]
+  sj gate check  <gate-name> [--target <dir>] [--ref <commit-or-tag>]
   sj gate clear  <gate-name> [--target <dir>]
 EOF
 }
@@ -74,9 +74,9 @@ EOF
 }
 
 gate_check() {
-  local gate="$1" target="$2"
+  local gate="$1" target="$2" ref="${3:-HEAD}"
   require_git_repo "$target"
-  local sj_dir log marker head rec_head rec_ts ids id fail=0
+  local sj_dir log marker commit reviewed_tree current_tree rec_head rec_ts ids id fail=0
   sj_dir="$(sj_state_dir "$target")"
   log="$sj_dir/sprint-log.jsonl"
   marker="$(_gate_marker_path "$sj_dir" "$gate")"
@@ -90,6 +90,13 @@ gate_check() {
   if [ -z "$rec_head" ] || [ -z "$rec_ts" ] || [ -z "$ids" ]; then
     echo "FAIL: marker is malformed (missing head/recorded/events): $marker"; return 1
   fi
+  if [ "$(_gate_field "$marker" gate)" != "$gate" ]; then
+    echo "FAIL: marker does not identify gate '$gate': $marker"; return 1
+  fi
+  if [ -n "${SJ_SPRINT:-}" ] && [ "$(_gate_field "$marker" sprint)" != "$SJ_SPRINT" ]; then
+    echo "FAIL: gate '$gate' has no marker for sprint '$SJ_SPRINT'. Run the gate for this sprint, then: sj gate record $gate --reviewers ..."
+    return 1
+  fi
 
   # 1. Every cited event ID must resolve to a real log entry.
   local IFS=','
@@ -98,9 +105,18 @@ gate_check() {
   done
   unset IFS
 
-  # 2. The reviewed commit must be an ancestor of (or equal to) current HEAD.
-  if ! git -C "$target" merge-base --is-ancestor "$rec_head" HEAD 2>/dev/null; then
-    echo "FAIL: reviewed commit ${rec_head:0:12} is not an ancestor of HEAD — history rewritten or marker imported from elsewhere"
+  # 2. Check the actual outbound commit (or HEAD for a manual check).
+  if ! commit="$(git -C "$target" rev-parse --verify --end-of-options "$ref^{commit}" 2>/dev/null)"; then
+    echo "FAIL: cannot resolve '$ref' to a commit in $target"
+    return 1
+  fi
+  if ! git -C "$target" merge-base --is-ancestor "$rec_head" "$commit" 2>/dev/null; then
+    echo "FAIL: reviewed commit ${rec_head:0:12} is not an ancestor of ${commit:0:12}. Check out and review the intended commit, then run: sj gate record $gate --reviewers ..."
+    fail=1
+  elif ! reviewed_tree="$(git -C "$target" rev-parse --verify "$rec_head^{tree}")" ||
+       ! current_tree="$(git -C "$target" rev-parse --verify "$commit^{tree}")" ||
+       [ "$reviewed_tree" != "$current_tree" ]; then
+    echo "FAIL: commit ${commit:0:12} differs from the reviewed tree at ${rec_head:0:12}. Check out and review the intended commit, then run: sj gate record $gate --reviewers ..."
     fail=1
   fi
 
@@ -111,15 +127,6 @@ gate_check() {
   if [ -n "$last_exec" ] && [ "$(printf '%s\n%s\n' "$rec_ts" "$last_exec" | sort | tail -1)" = "$last_exec" ] && [ "$rec_ts" != "$last_exec" ]; then
     echo "FAIL: gate recorded at $rec_ts but EXECUTE work continued until $last_exec — stale gate; re-run review and: sj gate record $gate"
     fail=1
-  fi
-
-  # 4. New commits after the reviewed head are a warning (the gate reviewed an
-  #    ancestor, not this exact tree) unless the only commits are the gate's own.
-  head="$(git -C "$target" rev-parse HEAD)"
-  if [ "$head" != "$rec_head" ]; then
-    local ahead
-    ahead="$(git -C "$target" rev-list --count "$rec_head"..HEAD 2>/dev/null || echo '?')"
-    warn "HEAD is $ahead commit(s) past the reviewed commit ${rec_head:0:12} — confirm those commits are gate-exempt (docs/log-only) or re-record"
   fi
 
   if [ "$fail" -eq 0 ]; then
@@ -145,19 +152,21 @@ gate_clear() {
 }
 
 gate_main() {
-  local action="${1:-}" gate="${2:-}" target="$PWD" reviewers=""
+  local action="${1:-}" gate="${2:-}" target="$PWD" reviewers="" ref=HEAD
   if [ -z "$action" ] || [ -z "$gate" ]; then gate_usage; exit 1; fi
   shift 2
   while [ $# -gt 0 ]; do
     case "$1" in
       --target)    target="${2:?--target needs a value}"; shift 2 ;;
       --reviewers) reviewers="${2:?--reviewers needs a value}"; shift 2 ;;
+      --ref)       [ "$action" = check ] || die "--ref is only supported by gate check"
+                   ref="${2:?--ref needs a value}"; shift 2 ;;
       *) die "unknown gate option: $1" ;;
     esac
   done
   case "$action" in
     record) gate_record "$gate" "$target" "$reviewers" ;;
-    check)  gate_check "$gate" "$target" ;;
+    check)  gate_check "$gate" "$target" "$ref" ;;
     clear)  gate_clear "$gate" "$target" ;;
     *)      gate_usage; exit 1 ;;
   esac

@@ -33,7 +33,8 @@ command -v python3 >/dev/null 2>&1 || { [ "$STRICT" = 0 ] && exit 0; echo "pytho
 command -v curl    >/dev/null 2>&1 || { [ "$STRICT" = 0 ] && exit 0; echo "curl is required for strict dependency checks" >&2; exit 1; }
 PY="$(command -v python3)"
 
-CACHE_DIR="${TMPDIR:-/tmp}/sj-deps-cache"
+# Ignore cached versions from the old parser, which could strip prerelease suffixes.
+CACHE_DIR="${TMPDIR:-/tmp}/sj-deps-stable-cache"
 mkdir -p "$CACHE_DIR" 2>/dev/null || true
 
 # Emit one TSV row per dependency: id \t kind \t source.type \t source.repo \t pin
@@ -96,37 +97,35 @@ for x in deps:
 PYEOF
 }
 
-# Normalize a tag to a trailing semver: "v1.2.3" / "smokejumper--v0.4.0" / "1.2" -> "1.2.3" / "1.2"
-semver_of() { printf '%s' "$1" | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | tail -1; }
 is_version() { [[ "$1" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; }
 
-# Parse the expected GitHub API shape instead of scraping arbitrary text for tag-like fields.
-release_tag() {
-  "$PY" -c 'import json, sys
+# Accept whole stable tags such as v1.2.3, rust-v1.2.3, or smokejumper--v1.2.3.
+api_version() {
+  "$PY" -c 'import json, re, sys
 try:
     data = json.load(sys.stdin)
 except Exception:
     sys.exit(0)
-tag = data.get("tag_name") if isinstance(data, dict) else None
-if isinstance(tag, str):
-    print(tag)'
-}
 
-first_tag() {
-  "$PY" -c 'import json, sys
-try:
-    data = json.load(sys.stdin)
-except Exception:
-    sys.exit(0)
-tag = data[0].get("name") if isinstance(data, list) and data and isinstance(data[0], dict) else None
-if isinstance(tag, str):
-    print(tag)'
+if sys.argv[1] == "release":
+    if not isinstance(data, dict) or data.get("prerelease") or data.get("draft"):
+        sys.exit(0)
+    tags = [data.get("tag_name")]
+else:
+    tags = [entry.get("name") for entry in data if isinstance(entry, dict)] if isinstance(data, list) else []
+
+for tag in tags:
+    if isinstance(tag, str):
+        match = re.fullmatch(r"(?:v|rust-v|[A-Za-z0-9._-]+--v)?([0-9]+\.[0-9]+(?:\.[0-9]+)?)", tag)
+        if match:
+            print(match.group(1))
+            break' "$1"
 }
 
 # Latest upstream version for a github repo (releases/latest, then tags). 12h cache; normal
 # mode fails open, while strict callers report missing or invalid results.
 gh_latest() {
-  local repo="$1" cache="$CACHE_DIR/${1//\//_}" tag now cached
+  local repo="$1" cache="$CACHE_DIR/${1//\//_}" v now cached
   if [ -f "$cache" ]; then
     now="$(date +%s 2>/dev/null || echo 0)"
     # GNU first: on Linux `stat -f %m` succeeds with filesystem info (mount point),
@@ -138,13 +137,10 @@ gh_latest() {
       if is_version "$cached"; then printf '%s' "$cached"; return 0; fi
     fi
   fi
-  tag="$(curl -fsS --max-time 5 "https://api.github.com/repos/$repo/releases/latest" 2>/dev/null | release_tag)" || tag=""
-  local v; v="$(semver_of "$tag")"
+  v="$(curl -fsS --max-time 5 "https://api.github.com/repos/$repo/releases/latest" 2>/dev/null | api_version release)" || v=""
   if [ -z "$v" ]; then
-    tag="$(curl -fsS --max-time 5 "https://api.github.com/repos/$repo/tags" 2>/dev/null | first_tag)" || tag=""
-    v="$(semver_of "$tag")"
+    v="$(curl -fsS --max-time 5 "https://api.github.com/repos/$repo/tags" 2>/dev/null | api_version tags)" || v=""
   fi
-  if ! is_version "$v"; then v=""; fi
   [ -n "$v" ] && printf '%s' "$v" > "$cache" 2>/dev/null
   printf '%s' "$v"
 }

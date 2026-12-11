@@ -85,7 +85,7 @@ main() {
     deps)           exec "$SJ_SCRIPT_DIR/sj-deps-check.sh" "$@" ;;
     version)        cmd_version "$@" ;;
     gate)           . "$SJ_SCRIPT_DIR/lib/gate.sh";    gate_main "$@" ;;
-    validate-state) . "$SJ_SCRIPT_DIR/lib/validate.sh"; validate_main "$@" ;;
+    validate-state) . "$SJ_SCRIPT_DIR/lib/gate.sh"; . "$SJ_SCRIPT_DIR/lib/validate.sh"; validate_main "$@" ;;
     lane-check)     . "$SJ_SCRIPT_DIR/lib/lane.sh";    lane_main "$@" ;;
     hooks)          . "$SJ_SCRIPT_DIR/lib/hooks.sh";   hooks_main "$@" ;;
     -h|--help|help) usage ;;

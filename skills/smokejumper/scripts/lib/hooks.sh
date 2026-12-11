@@ -38,11 +38,18 @@ hooks_install() {
   cat > "$hook" <<EOF
 #!/usr/bin/env bash
 $_SJ_HOOK_SENTINEL
-# Blocks push unless the adversarial-review gate marker verifies against the
-# sprint log and git history. Bypass (emergencies only): SJ_SKIP_GATE=1 git push
+# Checks each commit being pushed against the adversarial-review gate.
+# Bypass (emergencies only): SJ_SKIP_GATE=1 git push
 [ "\${SJ_SKIP_GATE:-0}" = 1 ] && exit 0
-repo_root="\$(git rev-parse --show-toplevel)"
-exec "$sj_bin" gate check adversarial-review --target "\$repo_root"
+repo_root="\$(git rev-parse --show-toplevel)" || exit 1
+while read -r local_ref local_oid remote_ref remote_oid; do
+  # Git sends an all-zero local object ID for a deletion.
+  [ -n "\${local_oid//0/}" ] || continue
+  if ! "$sj_bin" gate check adversarial-review --target "\$repo_root" --ref "\$local_oid"; then
+    printf 'Push blocked for %s -> %s\n' "\$local_ref" "\$remote_ref" >&2
+    exit 1
+  fi
+done
 EOF
   chmod +x "$hook"
   echo "Installed pre-push gate hook → $hook"
