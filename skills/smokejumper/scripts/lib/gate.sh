@@ -43,7 +43,7 @@ gate_record() {
   [ -f "$log" ] || die "no sprint log at $log — run: sj init $target"
   head="$(git -C "$target" rev-parse HEAD)" || die "cannot resolve git HEAD in $target"
   ts="$(sj_ts)"
-  sprint="${SJ_SPRINT:-sprint-$(date -u +%Y-%m-%d)}"
+  sprint="$(sj_sprint)"
   marker="$(_gate_marker_path "$sj_dir" "$gate")"
 
   local IFS=','
@@ -76,7 +76,7 @@ EOF
 gate_check() {
   local gate="$1" target="$2" ref="${3:-HEAD}"
   require_git_repo "$target"
-  local sj_dir log marker commit reviewed_tree current_tree rec_head rec_ts ids id fail=0
+  local sj_dir log marker commit reviewed_tree current_tree rec_head rec_ts sprint ids id fail=0
   sj_dir="$(sj_state_dir "$target")"
   log="$sj_dir/sprint-log.jsonl"
   marker="$(_gate_marker_path "$sj_dir" "$gate")"
@@ -93,8 +93,9 @@ gate_check() {
   if [ "$(_gate_field "$marker" gate)" != "$gate" ]; then
     echo "FAIL: marker does not identify gate '$gate': $marker"; return 1
   fi
-  if [ -n "${SJ_SPRINT:-}" ] && [ "$(_gate_field "$marker" sprint)" != "$SJ_SPRINT" ]; then
-    echo "FAIL: gate '$gate' has no marker for sprint '$SJ_SPRINT'. Run the gate for this sprint, then: sj gate record $gate --reviewers ..."
+  sprint="$(sj_sprint)"
+  if [ "$(_gate_field "$marker" sprint)" != "$sprint" ]; then
+    echo "FAIL: gate '$gate' has no marker for sprint '$sprint'. Run the gate for this sprint, then: sj gate record $gate --reviewers ..."
     return 1
   fi
 
@@ -144,7 +145,7 @@ gate_clear() {
   if [ -f "$marker" ]; then
     rm -f "$marker"
     [ -f "$sj_dir/sprint-log.jsonl" ] && emit_event "$sj_dir/sprint-log.jsonl" \
-      "${SJ_SPRINT:-sprint-$(date -u +%Y-%m-%d)}" REVIEW gate_cleared "marker for gate $gate removed"
+      "$(sj_sprint)" REVIEW gate_cleared "marker for gate $gate removed"
     echo "Cleared gate marker: $marker"
   else
     echo "No marker to clear for gate '$gate'"

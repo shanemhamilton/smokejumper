@@ -73,8 +73,9 @@ command over re-implementing its check in prose.
 ## State artifacts per phase
 
 Every "record X" obligation in one place. Emit events with the exact names below (the
-`sj` commands emit theirs automatically). Set `SJ_SPRINT` for a run to scope phase
-validation to its evidence.
+`sj` commands emit theirs automatically). Commands default to `sprint-YYYY-MM-DD` in UTC.
+For manually emitted events, use the same sprint ID. When resuming on another day,
+export the original ID from `sprint-log.jsonl` as `SJ_SPRINT` before continuing.
 
 | Phase | Required events in `sprint-log.jsonl` | Files / markers | Verified by |
 |---|---|---|---|

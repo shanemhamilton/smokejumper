@@ -57,7 +57,7 @@ lane_main() {
     echo "LANE-CHECK: CLEAR — no safety tripwire matched (engineering lead judgment still applies)."
   fi
 
-  [ -f "$log" ] && emit_event "$log" "${SJ_SPRINT:-sprint-$(date -u +%Y-%m-%d)}" PLAN lane_check \
+  [ -f "$log" ] && emit_event "$log" "$(sj_sprint)" PLAN lane_check \
     "unit $(basename "$unit_file"): $verdict${hits:+ patterns=$hits}${gate_hits:+ gates=$gate_hits}"
 
   [ "$verdict" = "CLEAR" ] || return 2

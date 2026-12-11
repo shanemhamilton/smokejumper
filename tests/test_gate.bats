@@ -123,9 +123,24 @@ setup() {
   git -C "$REPO" checkout -q next
   run git -C "$REPO" push "$remote" main refs/tags/reviewed
   [ "$status" -eq 0 ]
+}
+
+@test "pre-push hook requires reviewed HEAD for a deletion-only push" {
+  "$SJ" hooks install "$REPO"
+  remote="$BATS_TEST_TMPDIR/remote.git"
+  git init -q --bare "$remote"
+  git -C "$REPO" tag reviewed
+  "$SJ" gate record adversarial-review --target "$REPO" --reviewers "qc"
+  git -C "$REPO" push "$remote" refs/tags/reviewed
   "$SJ" gate clear adversarial-review --target "$REPO"
   run git -C "$REPO" push "$remote" :refs/tags/reviewed
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no marker"* ]]
+  git --git-dir="$remote" show-ref --verify --quiet refs/tags/reviewed
+  "$SJ" gate record adversarial-review --target "$REPO" --reviewers "qc"
+  run git -C "$REPO" push "$remote" :refs/tags/reviewed
   [ "$status" -eq 0 ]
+  ! git --git-dir="$remote" show-ref --verify --quiet refs/tags/reviewed
 }
 
 @test "hooks install refuses to clobber a foreign pre-push hook" {

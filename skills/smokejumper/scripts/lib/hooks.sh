@@ -42,6 +42,7 @@ $_SJ_HOOK_SENTINEL
 # Bypass (emergencies only): SJ_SKIP_GATE=1 git push
 [ "\${SJ_SKIP_GATE:-0}" = 1 ] && exit 0
 repo_root="\$(git rev-parse --show-toplevel)" || exit 1
+checked_commit=0
 while read -r local_ref local_oid remote_ref remote_oid; do
   # Git sends an all-zero local object ID for a deletion.
   [ -n "\${local_oid//0/}" ] || continue
@@ -49,7 +50,11 @@ while read -r local_ref local_oid remote_ref remote_oid; do
     printf 'Push blocked for %s -> %s\n' "\$local_ref" "\$remote_ref" >&2
     exit 1
   fi
+  checked_commit=1
 done
+if [ "\$checked_commit" = 0 ]; then
+  exec "$sj_bin" gate check adversarial-review --target "\$repo_root"
+fi
 EOF
   chmod +x "$hook"
   echo "Installed pre-push gate hook → $hook"

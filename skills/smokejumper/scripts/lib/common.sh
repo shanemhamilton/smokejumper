@@ -136,6 +136,7 @@ json_field() {
 # --- Event log ---------------------------------------------------------------
 
 sj_ts() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+sj_sprint() { printf '%s\n' "${SJ_SPRINT:-sprint-$(date -u +%Y-%m-%d)}"; }
 
 # emit_event <log-file> <sprint> <phase> <event> <detail> [outcome] [ref]
 # Appends one schema-conformant line to sprint-log.jsonl.

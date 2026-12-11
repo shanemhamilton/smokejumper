@@ -28,11 +28,11 @@ _phase_required_events() {
 }
 
 _has_phase_event() {
-  local log="$1" phase="$2" event="$3" line
+  local log="$1" phase="$2" event="$3" sprint="$4" line
   while IFS= read -r line; do
     [ "$(json_field "$line" event)" = "$event" ] || continue
     [ "$(json_field "$line" phase)" = "$phase" ] || continue
-    [ -z "${SJ_SPRINT:-}" ] || [ "$(json_field "$line" sprint)" = "$SJ_SPRINT" ] || continue
+    [ "$(json_field "$line" sprint)" = "$sprint" ] || continue
     return 0
   done < "$log"
   return 1
@@ -97,10 +97,11 @@ validate_main() {
     REVIEW) gate_check adversarial-review "$target" || rc=1 ;;
     "") ;;
     *)
-      local event
+      local event sprint
       event="$(_phase_required_events "$phase")" || die "unknown phase: $phase"
-      if [ -n "$event" ] && [ -f "$log" ] && ! _has_phase_event "$log" "$phase" "$event"; then
-        echo "FAIL: phase $phase requires a '$event' event${SJ_SPRINT:+ for sprint $SJ_SPRINT} in sprint-log.jsonl — none found"
+      sprint="$(sj_sprint)"
+      if [ -n "$event" ] && [ -f "$log" ] && ! _has_phase_event "$log" "$phase" "$event" "$sprint"; then
+        echo "FAIL: phase $phase requires a '$event' event for sprint '$sprint' in sprint-log.jsonl — none found"
         rc=1
       fi
       ;;

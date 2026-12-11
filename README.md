@@ -147,9 +147,10 @@ sj deps / sj version --check            dependency-pin drift / plugin update not
 and records their IDs, the reviewed commit, and the review time in a marker. `sj gate check`
 requires those events, the reviewed commit in the candidate's history, an identical Git tree,
 and no later EXECUTE events. Install or refresh the optional hook with
-`sj hooks install <target> --force` to check every outgoing ref that publishes a commit.
-Phase validation checks the named gate for PLAN and REVIEW. Set `SJ_SPRINT` to require
-phase evidence from that sprint.
+`sj hooks install <target> --force` to check each outgoing commit. A deletion-only push
+checks HEAD. Phase validation checks the named gate for PLAN and REVIEW. Evidence is
+scoped to `sprint-YYYY-MM-DD` using the current UTC date. When resuming on another day,
+export the original sprint ID as `SJ_SPRINT` before recording events, validating, or pushing.
 Lane A pours additionally require a verified `plan-vetted` marker plus a CLEAR
 `sj lane-check` verdict per unit (migrations, auth/payments/secrets, CI config, release
 scripts, and `## Gate locations` paths trip it).

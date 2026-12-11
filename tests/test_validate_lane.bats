@@ -41,7 +41,7 @@ setup() {
 }
 
 @test "validate-state --phase RECON passes after the required event" {
-  printf '{"ts":"2026-06-09T10:00:00Z","sprint":"s1","phase":"RECON","event":"leads_established","detail":"ok"}\n' >> "$LOG"
+  printf '{"ts":"2026-06-09T10:00:00Z","sprint":"sprint-%s","phase":"RECON","event":"leads_established","detail":"ok"}\n' "$(date -u +%Y-%m-%d)" >> "$LOG"
   run "$SJ" validate-state "$REPO" --phase RECON
   [ "$status" -eq 0 ]
 }
@@ -76,6 +76,27 @@ EOF
 
   printf '%s\n' '{"ts": "2026-06-09T10:00:00Z", "sprint": "current", "phase": "INTEGRATE", "event": "push_completed", "detail": "current push"}' >> "$LOG"
   run env SJ_SPRINT=current "$SJ" validate-state "$REPO" --phase INTEGRATE
+  [ "$status" -eq 0 ]
+}
+
+@test "validate-state defaults to the current UTC sprint and supports resuming another sprint" {
+  unset SJ_SPRINT
+  printf '%s\n' '{"ts":"2026-06-09T10:00:00Z","sprint":"previous","phase":"INTEGRATE","event":"push_completed","detail":"previous push"}' >> "$LOG"
+  run "$SJ" validate-state "$REPO" --phase INTEGRATE
+  [ "$status" -ne 0 ]
+  export SJ_SPRINT=previous
+  run "$SJ" validate-state "$REPO" --phase INTEGRATE
+  [ "$status" -eq 0 ]
+}
+
+@test "gate check defaults to the current UTC sprint and supports resuming another sprint" {
+  SJ_SPRINT=previous "$SJ" gate record adversarial-review --target "$REPO" --reviewers "qc"
+  unset SJ_SPRINT
+  run "$SJ" gate check adversarial-review --target "$REPO"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no marker for sprint 'sprint-"* ]]
+  export SJ_SPRINT=previous
+  run "$SJ" gate check adversarial-review --target "$REPO"
   [ "$status" -eq 0 ]
 }
 
