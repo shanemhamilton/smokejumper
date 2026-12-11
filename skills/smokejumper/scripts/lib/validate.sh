@@ -20,13 +20,22 @@ _phase_required_events() {
   case "$1" in
     RECON)     echo "leads_established" ;;
     DECIDE)    echo "objective_chosen" ;;
-    PLAN)      echo "gate_passed" ;;
     EXECUTE)   echo "" ;;                      # unit events are optional
-    REVIEW)    echo "gate_passed" ;;
     INTEGRATE) echo "push_completed" ;;
     LESSONS)   echo "write_back_completed" ;;
     *) return 1 ;;
   esac
+}
+
+_has_phase_event() {
+  local log="$1" phase="$2" event="$3" sprint="$4" line
+  while IFS= read -r line; do
+    [ "$(json_field "$line" event)" = "$event" ] || continue
+    [ "$(json_field "$line" phase)" = "$phase" ] || continue
+    [ "$(json_field "$line" sprint)" = "$sprint" ] || continue
+    return 0
+  done < "$log"
+  return 1
 }
 
 _validate_jsonl() { # _validate_jsonl <file> <required-fields-csv> <label>
@@ -83,19 +92,20 @@ validate_main() {
     _validate_jsonl "$gaps" "ts,detail" "gaps.jsonl" || rc=1
   fi
 
-  if [ -n "$phase" ]; then
-    local required ev
-    required="$(_phase_required_events "$phase")" || die "unknown phase: $phase"
-    local IFS=','
-    for ev in $required; do
-      [ -n "$ev" ] || continue
-      if ! grep -q "\"event\":\"$ev\"" "$log" 2>/dev/null; then
-        echo "FAIL: phase $phase requires a '$ev' event in sprint-log.jsonl — none found"
+  case "$phase" in
+    PLAN)   gate_check plan-vetted "$target" || rc=1 ;;
+    REVIEW) gate_check adversarial-review "$target" || rc=1 ;;
+    "") ;;
+    *)
+      local event sprint
+      event="$(_phase_required_events "$phase")" || die "unknown phase: $phase"
+      sprint="$(sj_sprint)"
+      if [ -n "$event" ] && [ -f "$log" ] && ! _has_phase_event "$log" "$phase" "$event" "$sprint"; then
+        echo "FAIL: phase $phase requires a '$event' event for sprint '$sprint' in sprint-log.jsonl — none found"
         rc=1
       fi
-    done
-    unset IFS
-  fi
+      ;;
+  esac
 
   if [ "$rc" -eq 0 ]; then
     echo "OK: state valid${phase:+ for phase $phase} ($sj_dir)"

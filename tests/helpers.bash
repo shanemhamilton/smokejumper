@@ -24,6 +24,6 @@ make_non_repo() {
 # commit_in <dir> <msg> — add a throwaway commit.
 commit_in() {
   echo "$RANDOM" >> "$1/churn.txt"
-  git -C "$1" add -A
+  git -C "$1" add churn.txt
   git -C "$1" commit -qm "$2"
 }

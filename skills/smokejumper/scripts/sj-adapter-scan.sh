@@ -26,7 +26,7 @@ SJ_DIR="$(sj_state_dir "$TARGET")"
 RK="$SJ_DIR/repo-knowledge.md"
 LOG="$SJ_DIR/sprint-log.jsonl"
 ADAPTER_JSON="$SJ_DIR/adapter-scan.json"
-SPRINT="${SJ_SPRINT:-sprint-$(date -u +%Y-%m-%d)}"
+SPRINT="$(sj_sprint)"
 TS() { sj_ts; }
 
 # --- Ensure state dir exists (reuse sj init if present; else scaffold the minimum) -------

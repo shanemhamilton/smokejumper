@@ -168,8 +168,10 @@ replacement.
 `sj gate record adversarial-review --target <target> --reviewers <gate-agents-that-ran>`,
 and only after every applicable gate obligation is met. Sub-agents never record gates on
 their own work. Before any push: `sj gate check adversarial-review --target <target>`
-must pass — it verifies the marker's cited events exist in the log, the reviewed commit
-is an ancestor of HEAD, and no EXECUTE work postdates the review.
+must pass. Commit changes before review. The check verifies the marker's cited events,
+the reviewed commit's ancestry and tree, and that no EXECUTE work postdates the review.
+The installed hook checks each outgoing commit. For a manual check of another ref, use
+`sj gate check adversarial-review --target <target> --ref <commit-or-tag>`.
 
 **Lane A children — mechanical gates only.** Tests green, build passes, type-check/lint
 clean, coverage at thresholds. A child that cannot pass parks or files a blocker. The
@@ -180,7 +182,7 @@ not re-run per child. Milestone spot-checks sample 10–20% of completed childre
 
 ## Phase 6 — INTEGRATE (detail)
 
-Commit and push with standing authority, honoring the git discipline detected in RECON:
+Push the reviewed tree with standing authority, honoring the git discipline detected in RECON:
 submodule-first when applicable; stage specific files by name (never `git add -A`/`.`);
 read `git status` before every `git add`; no `--amend` on shared commits; no
 `--no-verify`; no force-push to shared branches; admin-merge only if that is the repo's

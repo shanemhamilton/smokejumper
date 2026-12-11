@@ -69,12 +69,22 @@ setup() {
   [[ "$output" == *"not an ancestor"* ]]
 }
 
-@test "gate check warns (but passes) when HEAD moved past reviewed commit without EXECUTE events" {
+@test "gate check requires a fresh review after committed source changes" {
   "$SJ" gate record adversarial-review --target "$REPO" --reviewers "qc"
-  commit_in "$REPO" "docs: log-only commit"
+  commit_in "$REPO" "fixture: change source"
+  run "$SJ" gate check adversarial-review --target "$REPO"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"reviewed tree"* ]]
+  "$SJ" gate record adversarial-review --target "$REPO" --reviewers "qc"
   run "$SJ" gate check adversarial-review --target "$REPO"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"past the reviewed commit"* ]]
+}
+
+@test "gate check passes for a descendant with the same tree" {
+  "$SJ" gate record adversarial-review --target "$REPO" --reviewers "qc"
+  git -C "$REPO" commit -qm "fixture: empty commit" --allow-empty
+  run "$SJ" gate check adversarial-review --target "$REPO"
+  [ "$status" -eq 0 ]
 }
 
 @test "gate clear removes the marker and logs the event" {
@@ -88,13 +98,49 @@ setup() {
 
 @test "pre-push hook blocks push without a valid gate and allows it with one" {
   "$SJ" hooks install "$REPO"
-  hook="$REPO/.git/hooks/pre-push"
-  [ -x "$hook" ]
-  run "$hook"
+  remote="$BATS_TEST_TMPDIR/remote.git"
+  git init -q --bare "$remote"
+  run git -C "$REPO" push "$remote" main
   [ "$status" -ne 0 ]
+  [[ "$output" == *"no marker"* ]]
   "$SJ" gate record adversarial-review --target "$REPO" --reviewers "qc"
-  cd "$REPO" && run "$hook"
+  run git -C "$REPO" push "$remote" main
   [ "$status" -eq 0 ]
+}
+
+@test "pre-push hook checks every outbound branch or tag instead of HEAD" {
+  "$SJ" hooks install "$REPO"
+  remote="$BATS_TEST_TMPDIR/remote.git"
+  git init -q --bare "$remote"
+  "$SJ" gate record adversarial-review --target "$REPO" --reviewers "qc"
+  git -C "$REPO" tag -a reviewed -m "Reviewed fixture"
+  git -C "$REPO" checkout -qb next
+  commit_in "$REPO" "fixture: change source"
+  git -C "$REPO" checkout -q main
+  run git -C "$REPO" push "$remote" main next
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"refs/heads/next"* ]]
+  git -C "$REPO" checkout -q next
+  run git -C "$REPO" push "$remote" main refs/tags/reviewed
+  [ "$status" -eq 0 ]
+}
+
+@test "pre-push hook requires reviewed HEAD for a deletion-only push" {
+  "$SJ" hooks install "$REPO"
+  remote="$BATS_TEST_TMPDIR/remote.git"
+  git init -q --bare "$remote"
+  git -C "$REPO" tag reviewed
+  "$SJ" gate record adversarial-review --target "$REPO" --reviewers "qc"
+  git -C "$REPO" push "$remote" refs/tags/reviewed
+  "$SJ" gate clear adversarial-review --target "$REPO"
+  run git -C "$REPO" push "$remote" :refs/tags/reviewed
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no marker"* ]]
+  git --git-dir="$remote" show-ref --verify --quiet refs/tags/reviewed
+  "$SJ" gate record adversarial-review --target "$REPO" --reviewers "qc"
+  run git -C "$REPO" push "$remote" :refs/tags/reviewed
+  [ "$status" -eq 0 ]
+  ! git --git-dir="$remote" show-ref --verify --quiet refs/tags/reviewed
 }
 
 @test "hooks install refuses to clobber a foreign pre-push hook" {

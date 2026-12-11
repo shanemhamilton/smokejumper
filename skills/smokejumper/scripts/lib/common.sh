@@ -129,13 +129,14 @@ json_field() {
   if have_jq; then
     printf '%s' "$line" | jq -r --arg k "$key" '.[$k] // empty' 2>/dev/null
   else
-    printf '%s' "$line" | grep -o "\"$key\":\"[^\"]*\"" | head -1 | sed "s/\"$key\":\"//; s/\"\$//"
+    printf '%s' "$line" | grep -o "\"$key\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" | head -1 | sed 's/^[^:]*:[[:space:]]*"//; s/"$//'
   fi
 }
 
 # --- Event log ---------------------------------------------------------------
 
 sj_ts() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+sj_sprint() { printf '%s\n' "${SJ_SPRINT:-sprint-$(date -u +%Y-%m-%d)}"; }
 
 # emit_event <log-file> <sprint> <phase> <event> <detail> [outcome] [ref]
 # Appends one schema-conformant line to sprint-log.jsonl.

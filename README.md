@@ -135,7 +135,7 @@ runtime — Claude Code, Codex, plain CI — invokes the same way:
 sj init <target>                        scaffold .smokejumper/ state (validates it's a git repo)
 sj scan <target>                        adapter scan → banner + repo-knowledge.md + adapter-scan.json
 sj gate record <gate> --reviewers a,b   write an evidence-backed gate marker
-sj gate check <gate>                    verify the marker before push (exit nonzero = no push)
+sj gate check <gate> [--ref <commit>]   verify the reviewed tree for HEAD or the given commit
 sj gate clear <gate>                    remove a stale marker explicitly
 sj validate-state <target> [--phase P]  schema-check sprint-log.jsonl + per-phase required events
 sj lane-check <target> <unit-file>      safety tripwire before any Lane A pour
@@ -143,16 +143,19 @@ sj hooks install <target>               optional pre-push hook enforcing the gat
 sj deps / sj version --check            dependency-pin drift / plugin update notices
 ```
 
-**The gate evidence chain.** A gate marker is a claim with provenance, not a touch file:
-`sj gate record` appends reviewer events to `sprint-log.jsonl` and writes a marker citing
-those event IDs, the reviewed git HEAD, and a timestamp. `sj gate check` verifies all
-three — cited events exist in the log, the reviewed commit is an ancestor of HEAD, and no
-EXECUTE-phase work postdates the review. A fabricated, stale, or imported marker fails.
+**The gate evidence chain.** `sj gate record` appends reviewer events to `sprint-log.jsonl`
+and records their IDs, the reviewed commit, and the review time in a marker. `sj gate check`
+requires those events, the reviewed commit in the candidate's history, an identical Git tree,
+and no later EXECUTE events. Install or refresh the optional hook with
+`sj hooks install <target> --force` to check each outgoing commit. A deletion-only push
+checks HEAD. Phase validation checks the named gate for PLAN and REVIEW. Evidence is
+scoped to `sprint-YYYY-MM-DD` using the current UTC date. When resuming on another day,
+export the original sprint ID as `SJ_SPRINT` before recording events, validating, or pushing.
 Lane A pours additionally require a verified `plan-vetted` marker plus a CLEAR
 `sj lane-check` verdict per unit (migrations, auth/payments/secrets, CI config, release
 scripts, and `## Gate locations` paths trip it).
 
-**Tested.** A 44-test bats suite covers the gate chain end-to-end, scan fixtures
+**Tested.** The Bats suite covers the gate chain end-to-end, scan fixtures
 (including a stale-plugin decoy and a regex-metacharacter repo path), and state
 validation; CI runs shellcheck + bats on ubuntu and macOS, including a no-`jq` fallback
 pass. A contract test keeps `references/adapter.md` and `adapter-scan.json` in sync — the

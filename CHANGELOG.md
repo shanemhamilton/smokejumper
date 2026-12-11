@@ -4,6 +4,11 @@ All notable changes to SmokeJumper are documented here. Format: [Keep a Changelo
 
 ## [Unreleased]
 
+### Fixed
+- Review gates verify the exact committed tree, and the pre-push hook checks each outbound ref.
+- Phase validation verifies the named plan and review gates and scopes required events to the phase and selected sprint.
+- Dependency drift checks skip prerelease tags and preserve stable version identities.
+
 ## [1.0.0] - 2026-06-09
 ### Added
 - **The `sj` CLI** (`skills/smokejumper/scripts/sj`) — single entry point for every deterministic plugin action: `init | scan | deps | version | gate | validate-state | lane-check | hooks`, backed by a shared shell library (`scripts/lib/common.sh`: atomic writes, mkdir-based locking portable to macOS, trap-cleaned temp files, `SJ_STATE_DIR` override, git-repo validation).

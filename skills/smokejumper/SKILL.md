@@ -73,16 +73,17 @@ command over re-implementing its check in prose.
 ## State artifacts per phase
 
 Every "record X" obligation in one place. Emit events with the exact names below (the
-`sj` commands emit theirs automatically); `sj validate-state <target> --phase <P>` checks
-each row.
+`sj` commands emit theirs automatically). Commands default to `sprint-YYYY-MM-DD` in UTC.
+For manually emitted events, use the same sprint ID. When resuming on another day,
+export the original ID from `sprint-log.jsonl` as `SJ_SPRINT` before continuing.
 
 | Phase | Required events in `sprint-log.jsonl` | Files / markers | Verified by |
 |---|---|---|---|
 | RECON | `leads_established` (+ `agent_resolved`, `capability_*`, `design_posture_set` — all emitted by `sj scan`) | `repo-knowledge.md` sections, `adapter-scan.json`, product-context artifact path recorded | `sj validate-state --phase RECON` |
 | DECIDE | `objective_chosen` (emit manually: objective, rationale, kill condition, lane signal) | — | `sj validate-state --phase DECIDE` |
-| PLAN | `gate_review` + `gate_passed` (emitted by `sj gate record plan-vetted`), `lane_check` per Lane A unit, `design_skill_invoked` when used | `.smokejumper/.plan-vetted` | `sj gate check plan-vetted` |
+| PLAN | `gate_review` + `gate_passed` (emitted by `sj gate record plan-vetted`), `lane_check` per Lane A unit, `design_skill_invoked` when used | `.smokejumper/.plan-vetted` | `sj validate-state --phase PLAN` |
 | EXECUTE | molecule IDs / unit progress (recommended, free-form) | self-healed agents committed; gaps in `gaps.jsonl` | `sj validate-state` |
-| REVIEW | `gate_review` + `gate_passed` (emitted by `sj gate record adversarial-review`) | `.smokejumper/.adversarial-review-passed` | `sj gate check adversarial-review` |
+| REVIEW | `gate_review` + `gate_passed` (emitted by `sj gate record adversarial-review`) | `.smokejumper/.adversarial-review-passed` | `sj validate-state --phase REVIEW` |
 | INTEGRATE | `push_completed` (emit manually after `git push` succeeds) | — | `sj validate-state --phase INTEGRATE` |
 | LESSONS | `write_back_completed`, `design_skill_outcome` per scored skill | `repo-knowledge.md` enriched + committed; product context updated | `sj validate-state --phase LESSONS` |
 | HANDOFF | — | handoff document (skill output or `.smokejumper/HANDOFF.md`) | manual |
@@ -181,7 +182,7 @@ green; spot-checks done where applicable.
 
 **Load:** `references/phases.md` §Phase 6
 
-Commit + push per the target's detected git discipline (invariant 6). Optional
+Push the reviewed tree per the target's detected git discipline (invariant 6). Optional
 `metaswarm:pr-shepherd` for PR flows. After `git push` succeeds and `git status` shows
 "up to date with origin", emit `push_completed`.
 
