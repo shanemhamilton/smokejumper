@@ -33,6 +33,35 @@ setup() {
   [ "$(jq -r .productContext "$json")" = "null" ]
 }
 
+@test "scan warns when Codex and GitHub CLI versions differ from their pins without jq" {
+  bin="$BATS_TEST_TMPDIR/bin"
+  mkdir "$bin"
+  # Give the scan only its shell utilities and mocked CLIs, even when jq is installed.
+  for utility in awk basename bash cat cksum cp cut date dirname find git grep head mkdir mktemp mv paste rm rmdir sed sort tail touch tr; do
+    ln -s "$(command -v "$utility")" "$bin/$utility"
+  done
+  for cli in codex gh; do
+    printf '#!/bin/sh\n[ "$1" = --version ] && printf "%%s\\n" "0.0.1"\n' > "$bin/$cli"
+    chmod +x "$bin/$cli"
+  done
+  expected="$(python3 - "$SJ_SCRIPTS/../references/dependencies.json" <<'PY'
+import json, sys
+
+with open(sys.argv[1]) as manifest:
+    for dep in json.load(manifest)["dependencies"]:
+        if dep["id"] in ("codex", "gh"):
+            print(f'{dep["id"]} installed v0.0.1 differs from tested pin v{dep["pin"]}')
+PY
+)"
+  [ "$(printf '%s\n' "$expected" | wc -l)" -eq 2 ]
+
+  run env PATH="$bin" "$SJ" scan "$REPO"
+  [ "$status" -eq 0 ]
+  while IFS= read -r warning; do
+    [[ "$output" == *"$warning (see references/dependencies.json)"* ]]
+  done <<< "$expected"
+}
+
 @test "scan resolves a project-specific lead over the bundled one" {
   mkdir -p "$REPO/.claude/agents"
   echo "# my lead" > "$REPO/.claude/agents/acme-product-lead.md"
