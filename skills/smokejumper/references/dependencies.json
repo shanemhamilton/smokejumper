@@ -119,8 +119,8 @@
       "detect": {
         "bin": "codex"
       },
-      "pin": "0.175.0",
-      "tested": "0.175.0",
+      "pin": "0.179.0",
+      "tested": "0.179.0",
       "absentBehavior": "Async/formula steps and reviews use Claude only; single-model review noted in the sprint summary."
     },
     {
@@ -135,8 +135,8 @@
       "detect": {
         "bin": "gh"
       },
-      "pin": "2.106.1",
-      "tested": "2.106.1",
+      "pin": "2.108.0",
+      "tested": "2.108.0",
       "absentBehavior": "Falls through to a scratch tracker in <target>/.smokejumper/."
     }
   ]

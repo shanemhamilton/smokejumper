@@ -52,7 +52,7 @@ _match_in_dir() {
   for f in "$root"/*.md; do
     [ -e "$f" ] || continue
     base="$(basename "$f" .md)"
-    if printf '%s' "$base" | grep -Eiq "$pattern"; then printf '%s' "$base"; return 0; fi
+    if grep -Eiq "$pattern" <<< "$base"; then printf '%s' "$base"; return 0; fi
   done
   return 0
 }
@@ -133,8 +133,7 @@ plugin_present() {
   local n="$1"
   [ -d "$HOME/.claude/skills/$n" ] && return 0
   [ -d "$HOME/.claude/plugins" ] || return 1
-  find "$HOME/.claude/plugins" -maxdepth 3 -type d \( -name "$n" -o -name "$n-marketplace" \) -print -quit 2>/dev/null | grep -q . && return 0
-  return 1
+  [ -n "$(find "$HOME/.claude/plugins" -maxdepth 3 -type d \( -name "$n" -o -name "$n-marketplace" \) -print -quit 2>/dev/null)" ]
 }
 has_ralph() { command -v ralph >/dev/null 2>&1 || plugin_present choo-choo-ralph; }
 has_metaswarm() { plugin_present metaswarm; }
@@ -192,7 +191,7 @@ _match_skill() {
   for d in "$root"/*/; do
     [ -e "$d/SKILL.md" ] || continue
     base="$(basename "$d")"
-    if printf '%s' "$base" | grep -Eiq "$pattern"; then printf '%s' "$base"; return 0; fi
+    if grep -Eiq "$pattern" <<< "$base"; then printf '%s' "$base"; return 0; fi
   done
   return 0
 }
@@ -312,8 +311,19 @@ pin_of() { # pin_of <dependency-id> — prints the pinned version or nothing
   if have_jq; then
     jq -r --arg id "$1" '.dependencies[] | select(.id == $id) | .pin // empty' "$manifest" 2>/dev/null || true
   else
-    # Fail-open: a no-match anywhere in this pipeline must not trip set -e.
-    grep -A8 "\"id\": \"$1\"" "$manifest" 2>/dev/null | grep -m1 '"pin"' | sed -E 's/.*"pin"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/' || true
+    # The bundled manifest puts the id before the pin on separate lines.
+    awk -F '"' -v id="$1" '
+      !selected && /^[[:space:]]*"id"[[:space:]]*:/ && $4 == id {
+        selected = 1
+        indent = $1
+        next
+      }
+      selected && /^[[:space:]]*}/ && match($0, /[^[:space:]]/) <= length(indent) { exit }
+      selected && $1 == indent && $2 == "pin" {
+        if (NF >= 4) print $4
+        exit
+      }
+    ' "$manifest" 2>/dev/null || true
   fi
 }
 warn_pin_drift() { # warn_pin_drift <dependency-id> <version-cmd...>

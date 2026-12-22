@@ -48,10 +48,11 @@ upgrade without review) and the existing notify-only version check.
 - **Automation.** The scheduled dependency scan uses `sj-deps-check.sh --strict`; it fails
   visibly when any upstream cannot be checked, so a network/API failure is not reported as a
   clean scan. The ordinary sprint-time check remains fail-silent.
-- **Opt-in upgrade.** `sj deps --update` bumps the pins to the detected latest and
-  prints the per-runtime upgrade commands. It does **not** run plugin upgrades for you and
-  does **not** overwrite the vendored `product-pilot` copy — those are deliberate, reviewed
-  steps.
+- **Opt-in upgrade.** Run `sj deps --strict --verbose` to review available versions.
+  `sj deps --update` sets both `pin` and `tested` for every newer or unpinned version
+  it finds. If you tested only some updates, edit those entries in `dependencies.json`
+  individually. The command leaves installed tools and the vendored `product-pilot`
+  copy unchanged. Sync and test that copy before recording its version.
 
 A **periodic upstream scan** (`.github/workflows/dependency-scan.yml`) runs the same check in
 the plugin repo on a schedule and opens an issue when an upstream moves — so the maintainer
@@ -69,9 +70,9 @@ sprint-time stays pinned.
 | `github-release` | latest release/tag via the GitHub API for `source.repo` | the dep has a GitHub repo with releases or tags |
 | `manual` | not auto-checked; the check just notes it is manually tracked | repo unknown/unconfirmed — fill `source.repo` later to upgrade it to `github-release` |
 
-Two entries are `manual` today on purpose, to avoid guessing a repo: `beads` and
-`anthropic-skills:handoff-prompt`. Record their `source.repo` when confirmed and they become
-auto-checked with no other change.
+Only `beads` is tracked manually. To enable automatic checks once its upstream is
+confirmed, set `source.type` to `github-release` and add `source.repo`.
+`anthropic-skills:handoff-prompt` already tracks releases from `shanemhamilton/handoff-prompt-skill`.
 
 ---
 

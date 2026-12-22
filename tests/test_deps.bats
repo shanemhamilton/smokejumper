@@ -43,8 +43,8 @@ run_strict_manifest() {
 @test "strict dependency scan passes when every version is cached" {
   run env PATH="$BATS_TEST_TMPDIR/bin:$PATH" bash "$SCRIPT" --strict --verbose
   [ "$status" -eq 0 ]
-  [[ "$output" == *"codex — v0.175.0 (current)"* ]]
-  [[ "$output" == *"gh — v2.106.1 (current)"* ]]
+  [[ "$output" == *"codex — v0.179.0 (current)"* ]]
+  [[ "$output" == *"gh — v2.108.0 (current)"* ]]
   [ -f "$CACHE/shanemhamilton_product-pilot" ]
   [ ! -s "$CURL_COUNT_FILE" ]
 }
@@ -69,11 +69,11 @@ run_strict_manifest() {
 @test "strict dependency scan refetches an invalid cached version" {
   printf '1.0.0 garbage\n' > "$CACHE/openai_codex"
 
-  run env CURL_RESPONSE='{"tag_name":"rust-v0.175.0"}' CURL_TAGS_RESPONSE='[{"name":"rust-v0.176.0"}]' PATH="$BATS_TEST_TMPDIR/bin:$PATH" bash "$SCRIPT" --strict --verbose
+  run env CURL_RESPONSE='{"tag_name":"rust-v0.179.0"}' CURL_TAGS_RESPONSE='[{"name":"rust-v0.180.0"}]' PATH="$BATS_TEST_TMPDIR/bin:$PATH" bash "$SCRIPT" --strict --verbose
   [ "$status" -eq 0 ]
-  [[ "$output" == *"codex — v0.175.0 (current)"* ]]
+  [[ "$output" == *"codex — v0.179.0 (current)"* ]]
   [ "$(wc -l < "$CURL_COUNT_FILE" | tr -d ' ')" -eq 1 ]
-  [ "$(cat "$CACHE/openai_codex")" = "0.175.0" ]
+  [ "$(cat "$CACHE/openai_codex")" = "0.179.0" ]
 }
 
 @test "strict dependency scan fails when the manifest is invalid" {
@@ -115,7 +115,7 @@ run_strict_manifest() {
 
 @test "strict dependency scan discards JSON from a failed transfer" {
   rm -f "$CACHE/openai_codex"
-  run env CURL_EXIT=18 CURL_RESPONSE='{"tag_name":"rust-v0.175.0"}' PATH="$BATS_TEST_TMPDIR/bin:$PATH" bash "$SCRIPT" --strict
+  run env CURL_EXIT=18 CURL_RESPONSE='{"tag_name":"rust-v0.179.0"}' PATH="$BATS_TEST_TMPDIR/bin:$PATH" bash "$SCRIPT" --strict
   [ "$status" -ne 0 ]
   [[ "$output" == *"Could not verify all dependency versions"* ]]
   [ ! -e "$CACHE/openai_codex" ]
